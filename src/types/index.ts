@@ -37,6 +37,7 @@ export interface StorageData {
   categories: Category[];
   settings: ExtensionSettings;
   lastSyncAt?: number;
+  version?: number;
 }
 
 // 扩展设置
@@ -87,9 +88,8 @@ export interface SyncEvent {
 export type ContextMenuType = 
   | 'save_current_tab'
   | 'save_all_tabs'
-  | 'save_tabs_to_group'
   | 'create_new_group'
-  | 'manage_groups';
+  | 'separator';
 
 // 右键菜单信息
 export interface ContextMenuInfo {

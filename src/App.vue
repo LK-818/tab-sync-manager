@@ -238,6 +238,27 @@ import { syncService, searchService, tabService } from '@/services';
 import type { Tab, TabGroup, Category, SearchResult } from '@/types';
 import Modal from '@/components/Modal.vue';
 
+// 防抖函数（用于优化频繁操作）
+function debounce<T extends (...args: unknown[]) => unknown>(
+  fn: T,
+  delay: number
+): (...args: Parameters<T>) => void {
+  let timeoutId: number | null = null;
+  
+  return (...args: Parameters<T>) => {
+    if (timeoutId !== null) {
+      clearTimeout(timeoutId);
+    }
+    timeoutId = window.setTimeout(() => {
+      fn(...args);
+      timeoutId = null;
+    }, delay);
+  };
+}
+
+// 清理函数集合
+const cleanupFunctions: Array<() => void> = [];
+
 // 数据状态
 const currentWindowTabs = ref<Tab[]>([]);
 const tabGroups = ref<TabGroup[]>([]);
@@ -280,19 +301,35 @@ const getCategoryGroupCount = (categoryId: string): number => {
 // 加载数据
 async function loadData(): Promise<void> {
   try {
-    // 获取当前窗口标签页
-    currentWindowTabs.value = await tabService.getCurrentWindowTabs();
-    
-    // 获取已保存的标签页组和分类
-    const [groups, cats] = await Promise.all([
-      syncService.sendMessage<TabGroup[]>('GET_TAB_GROUPS'),
-      syncService.sendMessage<Category[]>('GET_CATEGORIES')
+    // 并行获取数据以提高性能
+    const [tabs, groups, cats] = await Promise.all([
+      // 获取当前窗口标签页
+      tabService.getCurrentWindowTabs().catch(err => {
+        console.error('Failed to get current window tabs:', err);
+        return [] as Tab[];
+      }),
+      // 获取已保存的标签页组
+      syncService.sendMessage<TabGroup[]>('GET_TAB_GROUPS').catch(err => {
+        console.error('Failed to get tab groups:', err);
+        return [] as TabGroup[];
+      }),
+      // 获取分类
+      syncService.sendMessage<Category[]>('GET_CATEGORIES').catch(err => {
+        console.error('Failed to get categories:', err);
+        return [] as Category[];
+      })
     ]);
     
+    // 更新数据
+    currentWindowTabs.value = tabs;
     tabGroups.value = groups;
-    categories.value = cats;
     
-    // 添加"全部"选项
+    // 处理分类数据
+    if (cats && cats.length > 0) {
+      categories.value = cats;
+    }
+    
+    // 添加"全部"选项（如果不存在）
     if (!categories.value.find(c => c.id === 'all')) {
       categories.value.unshift({
         id: 'all',
@@ -305,6 +342,19 @@ async function loadData(): Promise<void> {
     }
   } catch (error) {
     console.error('Load data error:', error);
+    // 即使出错也确保基本数据结构存在
+    if (categories.value.length === 0) {
+      categories.value = [
+        {
+          id: 'all',
+          name: '全部',
+          color: '#6b7280',
+          createdAt: 0,
+          updatedAt: 0,
+          order: -1
+        }
+      ];
+    }
   }
 }
 
@@ -437,19 +487,34 @@ async function handleModalConfirm(): Promise<void> {
 
 // 处理搜索
 function handleSearch(): void {
-  if (!searchQuery.value.trim()) {
+  try {
+    if (!searchQuery.value.trim()) {
+      searchResults.value = [];
+      return;
+    }
+    
+    // 安全检查：确保查询字符串不会过长
+    const query = searchQuery.value.trim();
+    if (query.length > 100) {
+      searchResults.value = [];
+      return;
+    }
+    
+    const results = searchService.searchAll(
+      currentWindowTabs.value,
+      tabGroups.value,
+      categories.value.filter(c => c.id !== 'all'), // 排除"全部"虚拟分类
+      query
+    );
+    
+    // 限制结果数量，避免性能问题
+    const limitedResults = results.slice(0, 50);
+    
+    searchResults.value = searchService.highlightResults(limitedResults, query);
+  } catch (error) {
+    console.error('Search error:', error);
     searchResults.value = [];
-    return;
   }
-  
-  const results = searchService.searchAll(
-    currentWindowTabs.value,
-    tabGroups.value,
-    categories.value.filter(c => c.id !== 'all'), // 排除"全部"虚拟分类
-    searchQuery.value
-  );
-  
-  searchResults.value = searchService.highlightResults(results, searchQuery.value);
 }
 
 // 处理搜索结果点击
@@ -496,19 +561,42 @@ function formatDate(timestamp: number): string {
   return date.toLocaleDateString();
 }
 
+// 防抖的 loadData 版本（用于事件回调）
+const debouncedLoadData = debounce(() => {
+  loadData();
+}, 300);
+
 // 生命周期
 onMounted(async () => {
-  await loadData();
-  
-  // 订阅同步事件
-  const unsub1 = syncService.on('TAB_GROUPS_UPDATED', () => loadData());
-  const unsub2 = syncService.on('CATEGORIES_UPDATED', () => loadData());
-  
-  // 保存清理函数
-  onUnmounted(() => {
-    unsub1();
-    unsub2();
-  });
+  try {
+    await loadData();
+    
+    // 订阅同步事件 - 使用防抖避免频繁刷新
+    const unsub1 = syncService.on('TAB_GROUPS_UPDATED', debouncedLoadData);
+    const unsub2 = syncService.on('CATEGORIES_UPDATED', debouncedLoadData);
+    
+    // 注册清理函数
+    cleanupFunctions.push(unsub1, unsub2);
+  } catch (error) {
+    console.error('Mount error:', error);
+  }
+});
+
+// 清理阶段
+onUnmounted(() => {
+  // 执行所有清理函数
+  try {
+    cleanupFunctions.forEach(fn => {
+      try {
+        fn();
+      } catch (e) {
+        console.error('Cleanup function error:', e);
+      }
+    });
+    cleanupFunctions.length = 0;
+  } catch (error) {
+    console.error('Unmount error:', error);
+  }
 });
 </script>
 
