@@ -4,13 +4,24 @@
     <header class="header">
       <h1 class="title">标签页同步管理器</h1>
       <div class="header-actions">
-        <button class="btn btn-icon" @click="showCreateModal" title="创建新标签页组">
+        <button 
+          class="btn btn-icon" 
+          @click="showCreateModal" 
+          title="创建新标签页组"
+          :disabled="isPerformingAction"
+        >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="12" y1="5" x2="12" y2="19"></line>
             <line x1="5" y1="12" x2="19" y2="12"></line>
           </svg>
         </button>
-        <button class="btn btn-icon" @click="refreshData" title="刷新">
+        <button 
+          class="btn btn-icon" 
+          @click="refreshData" 
+          title="刷新"
+          :disabled="isLoading"
+          :class="{ spinning: isLoading }"
+        >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="23 4 23 10 17 10"></polyline>
             <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
@@ -26,13 +37,20 @@
         class="search-input"
         placeholder="搜索标签页、标签页组、分类..."
         v-model="searchQuery"
-        @input="handleSearch"
+        @input="debouncedHandleSearch"
+        :disabled="isPerformingAction"
       />
     </div>
 
     <!-- 搜索结果 -->
     <div class="search-results" v-else-if="searchResults.length > 0">
-      <div class="search-result-item" v-for="result in searchResults" :key="`${result.type}-${result.id}`" @click="handleSearchResultClick(result)">
+      <div 
+        class="search-result-item" 
+        v-for="result in searchResults" 
+        :key="`${result.type}-${result.id}`" 
+        @click="handleSearchResultClick(result)"
+        :class="{ disabled: isPerformingAction }"
+      >
         <div class="result-icon" :class="result.type">
           <template v-if="result.type === 'tab'">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -71,6 +89,12 @@
 
     <!-- 主内容区域 -->
     <div class="main-content" v-else>
+      <!-- 加载状态提示 -->
+      <div class="loading-overlay" v-if="isLoading && !isInitialLoad">
+        <div class="loading-spinner"></div>
+        <span class="loading-text">加载中...</span>
+      </div>
+
       <!-- 分类标签 -->
       <div class="categories">
         <button
@@ -80,6 +104,7 @@
           :key="category.id"
           @click="selectCategory(category.id)"
           :style="{ '--category-color': category.color }"
+          :disabled="isPerformingAction"
         >
           {{ category.name }}
           <span class="category-count">
@@ -93,17 +118,25 @@
         <div class="section-header">
           <h2 class="section-title">当前窗口标签页</h2>
           <div class="section-actions">
-            <button class="btn btn-sm" @click="saveCurrentWindowTabs">
+            <button 
+              class="btn btn-sm" 
+              @click="saveCurrentWindowTabs"
+              :disabled="isPerformingAction || currentWindowTabs.length === 0"
+            >
               保存全部
             </button>
-            <button class="btn btn-sm btn-danger" @click="closeCurrentWindowTabs">
+            <button 
+              class="btn btn-sm btn-danger" 
+              @click="closeCurrentWindowTabs"
+              :disabled="isPerformingAction || currentWindowTabs.length === 0"
+            >
               全部关闭
             </button>
           </div>
         </div>
         <div class="tabs-list">
           <div class="tab-item" v-for="tab in currentWindowTabs" :key="tab.id">
-            <div class="tab-info" @click="focusTab(tab.id)">
+            <div class="tab-info" @click="!isPerformingAction && focusTab(tab.id)">
               <img class="tab-favicon" :src="tab.favIconUrl || defaultFavicon" alt="" @error="handleFaviconError($event)" />
               <div class="tab-details">
                 <div class="tab-title">{{ tab.title }}</div>
@@ -111,7 +144,12 @@
               </div>
             </div>
             <div class="tab-actions">
-              <button class="btn btn-icon btn-sm" @click="closeTab(tab.id)" title="关闭">
+              <button 
+                class="btn btn-icon btn-sm" 
+                @click="closeTab(tab.id)" 
+                title="关闭"
+                :disabled="isPerformingAction"
+              >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <line x1="18" y1="6" x2="6" y2="18"></line>
                   <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -147,19 +185,34 @@
                 </div>
               </div>
               <div class="group-actions">
-                <button class="btn btn-icon btn-sm" @click="showEditModal(group)" title="编辑">
+                <button 
+                  class="btn btn-icon btn-sm" 
+                  @click="showEditModal(group)" 
+                  title="编辑"
+                  :disabled="isPerformingAction"
+                >
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
                     <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
                   </svg>
                 </button>
-                <button class="btn btn-icon btn-sm" @click="restoreTabGroup(group)" title="恢复">
+                <button 
+                  class="btn btn-icon btn-sm" 
+                  @click="restoreTabGroup(group)" 
+                  title="恢复"
+                  :disabled="isPerformingAction"
+                >
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <polyline points="17 8 21 12 17 16"></polyline>
                     <path d="M3 12V9a4 4 0 0 1 4-4h10"></path>
                   </svg>
                 </button>
-                <button class="btn btn-icon btn-sm btn-danger" @click="deleteTabGroup(group.id)" title="删除">
+                <button 
+                  class="btn btn-icon btn-sm btn-danger" 
+                  @click="deleteTabGroup(group.id)" 
+                  title="删除"
+                  :disabled="isPerformingAction"
+                >
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <polyline points="3 6 5 6 21 6"></polyline>
                     <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -181,13 +234,19 @@
           </div>
 
           <!-- 空状态 -->
-          <div class="empty-state" v-if="filteredTabGroups.length === 0">
+          <div class="empty-state" v-if="filteredTabGroups.length === 0 && !isLoading">
             <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1">
               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
               <polyline points="14 2 14 8 20 8"></polyline>
             </svg>
             <p>暂无保存的标签页组</p>
-            <button class="btn" @click="showCreateModal">创建第一个标签页组</button>
+            <button 
+              class="btn" 
+              @click="showCreateModal"
+              :disabled="isPerformingAction"
+            >
+              创建第一个标签页组
+            </button>
           </div>
         </div>
       </div>
@@ -208,12 +267,18 @@
             class="form-input"
             v-model="modalForm.name"
             placeholder="输入标签页组名称"
+            :disabled="isPerformingAction"
+            maxlength="100"
           />
         </div>
         <div class="form-group">
           <label class="form-label">分类</label>
-          <select class="form-select" v-model="modalForm.categoryId">
-            <option v-for="category in categories" :key="category.id" :value="category.id">
+          <select 
+            class="form-select" 
+            v-model="modalForm.categoryId"
+            :disabled="isPerformingAction"
+          >
+            <option v-for="category in categories.filter(c => c.id !== 'all')" :key="category.id" :value="category.id">
               {{ category.name }}
             </option>
           </select>
@@ -225,39 +290,33 @@
             v-model="modalForm.description"
             placeholder="输入描述信息"
             rows="3"
+            :disabled="isPerformingAction"
+            maxlength="500"
           ></textarea>
         </div>
       </div>
     </Modal>
+
+    <!-- Toast 消息组件 -->
+    <Toast ref="toastRef" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { syncService, searchService, tabService } from '@/services';
+import { debounce, createSingletonOperation } from '@/utils';
 import type { Tab, TabGroup, Category, SearchResult } from '@/types';
 import Modal from '@/components/Modal.vue';
+import Toast from '@/components/Toast.vue';
 
-// 防抖函数（用于优化频繁操作）
-function debounce<T extends (...args: unknown[]) => unknown>(
-  fn: T,
-  delay: number
-): (...args: Parameters<T>) => void {
-  let timeoutId: number | null = null;
-  
-  return (...args: Parameters<T>) => {
-    if (timeoutId !== null) {
-      clearTimeout(timeoutId);
-    }
-    timeoutId = window.setTimeout(() => {
-      fn(...args);
-      timeoutId = null;
-    }, delay);
-  };
-}
+// Toast 组件引用
+const toastRef = ref<InstanceType<typeof Toast> | null>(null);
 
-// 清理函数集合
-const cleanupFunctions: Array<() => void> = [];
+// 状态标志
+const isLoading = ref(false);
+const isInitialLoad = ref(true);
+const isPerformingAction = ref(false);
 
 // 数据状态
 const currentWindowTabs = ref<Tab[]>([]);
@@ -279,6 +338,9 @@ const modalForm = ref({
   description: ''
 });
 
+// 清理函数集合
+const cleanupFunctions: Array<() => void> = [];
+
 // 默认图标
 const defaultFavicon = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNiIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiM2NjYiIHN0cm9rZS13aWR0aD0iMiI+PGNpcmNsZSBjeD0iMTIiIGN5PSIxMiIgcj0iMTAiPjwvY2lyY2xlPjxsaW5lIHgxPSIxMiIgeTE9IjgiIHgyPSIxMiIgeTI9IjEyIj48L2xpbmU+PGxpbmUgeDE9IjEyIiB5MT0iMTYiIHgyPSIxMi4wMSIgeTI9IjE2Ij48L2xpbmU+PC9zdmc+';
 
@@ -298,8 +360,36 @@ const getCategoryGroupCount = (categoryId: string): number => {
   return tabGroups.value.filter(g => g.categoryId === categoryId).length;
 };
 
-// 加载数据
-async function loadData(): Promise<void> {
+// Toast 辅助方法
+function showToast(message: string, type: 'success' | 'error' | 'warning' | 'info' = 'info'): void {
+  if (toastRef.value) {
+    switch (type) {
+      case 'success':
+        toastRef.value.success(message);
+        break;
+      case 'error':
+        toastRef.value.error(message);
+        break;
+      case 'warning':
+        toastRef.value.warning(message);
+        break;
+      default:
+        toastRef.value.info(message);
+    }
+  } else {
+    console.log(`Toast [${type}]:`, message);
+  }
+}
+
+// 加载数据（使用单例模式防止重复执行）
+const loadDataInternal = async (): Promise<void> => {
+  if (isLoading.value && !isInitialLoad.value) {
+    console.log('Data already loading, skipping');
+    return;
+  }
+
+  isLoading.value = true;
+  
   try {
     // 并行获取数据以提高性能
     const [tabs, groups, cats] = await Promise.all([
@@ -340,8 +430,12 @@ async function loadData(): Promise<void> {
         order: -1
       });
     }
+
+    isInitialLoad.value = false;
   } catch (error) {
     console.error('Load data error:', error);
+    showToast('加载数据失败', 'error');
+    
     // 即使出错也确保基本数据结构存在
     if (categories.value.length === 0) {
       categories.value = [
@@ -355,11 +449,27 @@ async function loadData(): Promise<void> {
         }
       ];
     }
+  } finally {
+    isLoading.value = false;
   }
-}
+};
+
+// 使用单例包装器
+const loadData = createSingletonOperation(loadDataInternal);
+
+// 防抖的 loadData 版本（用于事件回调）
+const debouncedLoadData = debounce(() => {
+  loadData();
+}, 300);
 
 // 刷新数据
 function refreshData(): void {
+  if (isLoading.value) {
+    showToast('正在加载中...', 'info');
+    return;
+  }
+  
+  isInitialLoad.value = false;
   loadData();
 }
 
@@ -380,53 +490,122 @@ function toggleGroupExpand(groupId: string): void {
 
 // 聚焦标签页
 async function focusTab(tabId: number): Promise<void> {
-  await tabService.focusTab(tabId);
+  try {
+    await tabService.focusTab(tabId);
+  } catch (error) {
+    console.error('Focus tab error:', error);
+    showToast('无法聚焦标签页', 'error');
+  }
 }
 
 // 关闭单个标签页
 async function closeTab(tabId: number): Promise<void> {
-  await tabService.closeTabs([tabId]);
-  currentWindowTabs.value = currentWindowTabs.value.filter(t => t.id !== tabId);
+  if (isPerformingAction.value) return;
+  
+  isPerformingAction.value = true;
+  
+  try {
+    await tabService.closeTabs([tabId]);
+    currentWindowTabs.value = currentWindowTabs.value.filter(t => t.id !== tabId);
+    showToast('标签页已关闭', 'success');
+  } catch (error) {
+    console.error('Close tab error:', error);
+    showToast('关闭标签页失败', 'error');
+  } finally {
+    isPerformingAction.value = false;
+  }
 }
 
 // 保存当前窗口所有标签页
 async function saveCurrentWindowTabs(): Promise<void> {
-  if (currentWindowTabs.value.length === 0) return;
+  if (isPerformingAction.value || currentWindowTabs.value.length === 0) return;
   
-  const defaultName = `保存于 ${new Date().toLocaleString()}`;
-  await syncService.sendMessage('SAVE_TABS', {
-    tabs: currentWindowTabs.value,
-    name: defaultName,
-    categoryId: selectedCategoryId.value === 'all' ? 'default' : selectedCategoryId.value
-  });
+  isPerformingAction.value = true;
   
-  await loadData();
+  try {
+    const defaultName = `保存于 ${new Date().toLocaleString()}`;
+    await syncService.sendMessage('SAVE_TABS', {
+      tabs: currentWindowTabs.value,
+      name: defaultName,
+      categoryId: selectedCategoryId.value === 'all' ? 'default' : selectedCategoryId.value
+    });
+    
+    showToast(`已保存 ${currentWindowTabs.value.length} 个标签页`, 'success');
+    await loadData();
+  } catch (error) {
+    console.error('Save tabs error:', error);
+    showToast('保存标签页失败', 'error');
+  } finally {
+    isPerformingAction.value = false;
+  }
 }
 
 // 关闭当前窗口所有标签页
 async function closeCurrentWindowTabs(): Promise<void> {
-  if (currentWindowTabs.value.length === 0) return;
+  if (isPerformingAction.value || currentWindowTabs.value.length === 0) return;
   
-  const tabIds = currentWindowTabs.value.map(t => t.id);
-  await tabService.closeTabs(tabIds);
-  currentWindowTabs.value = [];
+  // 使用 confirm 替代原生 alert，保持一致性
+  const shouldClose = confirm(`确定要关闭当前窗口的 ${currentWindowTabs.value.length} 个标签页吗？`);
+  if (!shouldClose) return;
+  
+  isPerformingAction.value = true;
+  
+  try {
+    const tabIds = currentWindowTabs.value.map(t => t.id);
+    await tabService.closeTabs(tabIds);
+    currentWindowTabs.value = [];
+    showToast('已关闭所有标签页', 'success');
+  } catch (error) {
+    console.error('Close tabs error:', error);
+    showToast('关闭标签页失败', 'error');
+  } finally {
+    isPerformingAction.value = false;
+  }
 }
 
 // 恢复标签页组
 async function restoreTabGroup(group: TabGroup): Promise<void> {
-  await syncService.sendMessage('RESTORE_TAB_GROUP', { groupId: group.id });
+  if (isPerformingAction.value) return;
+  
+  isPerformingAction.value = true;
+  
+  try {
+    await syncService.sendMessage('RESTORE_TAB_GROUP', { groupId: group.id });
+    showToast(`已恢复 ${group.tabs.length} 个标签页`, 'success');
+  } catch (error) {
+    console.error('Restore tab group error:', error);
+    showToast('恢复标签页组失败', 'error');
+  } finally {
+    isPerformingAction.value = false;
+  }
 }
 
 // 删除标签页组
 async function deleteTabGroup(groupId: string): Promise<void> {
-  if (confirm('确定要删除这个标签页组吗？')) {
+  if (isPerformingAction.value) return;
+  
+  const group = tabGroups.value.find(g => g.id === groupId);
+  const shouldDelete = confirm(`确定要删除标签页组"${group?.name || '未知'}"吗？`);
+  if (!shouldDelete) return;
+  
+  isPerformingAction.value = true;
+  
+  try {
     await syncService.sendMessage('DELETE_TAB_GROUP', { groupId });
+    showToast('标签页组已删除', 'success');
     await loadData();
+  } catch (error) {
+    console.error('Delete tab group error:', error);
+    showToast('删除标签页组失败', 'error');
+  } finally {
+    isPerformingAction.value = false;
   }
 }
 
 // 显示创建弹窗
 function showCreateModal(): void {
+  if (isPerformingAction.value) return;
+  
   editingGroup.value = null;
   modalForm.value = {
     name: '',
@@ -438,6 +617,8 @@ function showCreateModal(): void {
 
 // 显示编辑弹窗
 function showEditModal(group: TabGroup): void {
+  if (isPerformingAction.value) return;
+  
   editingGroup.value = group;
   modalForm.value = {
     name: group.name,
@@ -456,33 +637,46 @@ function hideModal(): void {
 // 处理弹窗确认
 async function handleModalConfirm(): Promise<void> {
   if (!modalForm.value.name.trim()) {
-    alert('请输入标签页组名称');
+    showToast('请输入标签页组名称', 'warning');
     return;
   }
   
-  if (editingGroup.value) {
-    // 编辑模式
-    const updatedGroup = {
-      ...editingGroup.value,
-      name: modalForm.value.name,
-      categoryId: modalForm.value.categoryId,
-      description: modalForm.value.description,
-      updatedAt: Date.now()
-    };
-    
-    await syncService.sendMessage('UPDATE_TAB_GROUP', { tabGroup: updatedGroup });
-  } else {
-    // 创建模式
-    await syncService.sendMessage('SAVE_TABS', {
-      tabs: currentWindowTabs.value,
-      name: modalForm.value.name,
-      categoryId: modalForm.value.categoryId,
-      description: modalForm.value.description
-    });
-  }
+  if (isPerformingAction.value) return;
   
-  hideModal();
-  await loadData();
+  isPerformingAction.value = true;
+  
+  try {
+    if (editingGroup.value) {
+      // 编辑模式
+      const updatedGroup = {
+        ...editingGroup.value,
+        name: modalForm.value.name,
+        categoryId: modalForm.value.categoryId,
+        description: modalForm.value.description,
+        updatedAt: Date.now()
+      };
+      
+      await syncService.sendMessage('UPDATE_TAB_GROUP', { tabGroup: updatedGroup });
+      showToast('标签页组已更新', 'success');
+    } else {
+      // 创建模式
+      await syncService.sendMessage('SAVE_TABS', {
+        tabs: currentWindowTabs.value,
+        name: modalForm.value.name,
+        categoryId: modalForm.value.categoryId,
+        description: modalForm.value.description
+      });
+      showToast('标签页组已创建', 'success');
+    }
+    
+    hideModal();
+    await loadData();
+  } catch (error) {
+    console.error('Modal confirm error:', error);
+    showToast('操作失败', 'error');
+  } finally {
+    isPerformingAction.value = false;
+  }
 }
 
 // 处理搜索
@@ -517,54 +711,68 @@ function handleSearch(): void {
   }
 }
 
+// 防抖的搜索处理
+const debouncedHandleSearch = debounce(handleSearch, 200);
+
 // 处理搜索结果点击
-function handleSearchResultClick(result: SearchResult): void {
+async function handleSearchResultClick(result: SearchResult): Promise<void> {
+  if (isPerformingAction.value) return;
+  
   searchQuery.value = '';
   searchResults.value = [];
   
-  if (result.type === 'tab') {
-    focusTab(result.id as number);
-  } else if (result.type === 'group') {
-    const group = tabGroups.value.find(g => g.id === result.id);
-    if (group) {
-      restoreTabGroup(group);
+  try {
+    if (result.type === 'tab') {
+      await focusTab(result.id as number);
+    } else if (result.type === 'group') {
+      const group = tabGroups.value.find(g => g.id === result.id);
+      if (group) {
+        await restoreTabGroup(group);
+      }
+    } else if (result.type === 'category') {
+      selectCategory(result.id as string);
     }
-  } else if (result.type === 'category') {
-    selectCategory(result.id as string);
+  } catch (error) {
+    console.error('Search result click error:', error);
+    showToast('操作失败', 'error');
   }
 }
 
 // 处理图标加载错误
 function handleFaviconError(event: Event): void {
-  const img = event.target as HTMLImageElement;
-  img.src = defaultFavicon;
+  try {
+    const img = event.target as HTMLImageElement;
+    img.src = defaultFavicon;
+  } catch (error) {
+    console.error('Favicon error handler error:', error);
+  }
 }
 
 // 格式化日期
 function formatDate(timestamp: number): string {
-  const date = new Date(timestamp);
-  const now = new Date();
-  const diff = now.getTime() - date.getTime();
-  
-  // 小于24小时
-  if (diff < 24 * 60 * 60 * 1000) {
-    return date.toLocaleTimeString();
+  try {
+    const date = new Date(timestamp);
+    const now = new Date();
+    const diff = now.getTime() - date.getTime();
+    
+    // 小于24小时
+    if (diff < 24 * 60 * 60 * 1000) {
+      return date.toLocaleTimeString();
+    }
+    
+    // 小于7天
+    if (diff < 7 * 24 * 60 * 60 * 1000) {
+      const days = Math.floor(diff / (24 * 60 * 60 * 1000));
+      return `${days}天前`;
+    }
+    
+    // 其他情况
+    return date.toLocaleDateString();
+  } catch (error) {
+    console.error('Date formatting error:', error);
+    return '未知';
   }
-  
-  // 小于7天
-  if (diff < 7 * 24 * 60 * 60 * 1000) {
-    const days = Math.floor(diff / (24 * 60 * 60 * 1000));
-    return `${days}天前`;
-  }
-  
-  // 其他情况
-  return date.toLocaleDateString();
 }
-
-// 防抖的 loadData 版本（用于事件回调）
-const debouncedLoadData = debounce(() => {
-  loadData();
-}, 300);
 
 // 生命周期
 onMounted(async () => {
@@ -579,6 +787,7 @@ onMounted(async () => {
     cleanupFunctions.push(unsub1, unsub2);
   } catch (error) {
     console.error('Mount error:', error);
+    showToast('初始化失败', 'error');
   }
 });
 
@@ -594,6 +803,14 @@ onUnmounted(() => {
       }
     });
     cleanupFunctions.length = 0;
+    
+    // 清理防抖函数
+    if (typeof (debouncedLoadData as { cancel?: () => void }).cancel === 'function') {
+      (debouncedLoadData as { cancel: () => void }).cancel();
+    }
+    if (typeof (debouncedHandleSearch as { cancel?: () => void }).cancel === 'function') {
+      (debouncedHandleSearch as { cancel: () => void }).cancel();
+    }
   } catch (error) {
     console.error('Unmount error:', error);
   }
@@ -601,10 +818,52 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+* {
+  box-sizing: border-box;
+}
+
 .app {
   width: 100%;
   min-height: 100vh;
   background-color: #f5f5f5;
+  position: relative;
+}
+
+/* 加载遮罩 */
+.loading-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(255, 255, 255, 0.8);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  backdrop-filter: blur(2px);
+}
+
+.loading-spinner {
+  width: 32px;
+  height: 32px;
+  border: 3px solid #e5e7eb;
+  border-top-color: #667eea;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+.loading-text {
+  margin-top: 12px;
+  font-size: 13px;
+  color: #6b7280;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* 头部 */
@@ -626,6 +885,17 @@ onUnmounted(() => {
 .header-actions {
   display: flex;
   gap: 8px;
+}
+
+/* 按钮禁用状态 */
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed !important;
+}
+
+/* 旋转动画 */
+.spinning svg {
+  animation: spin 1s linear infinite;
 }
 
 /* 搜索框 */
@@ -650,6 +920,11 @@ onUnmounted(() => {
   box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
 }
 
+.search-input:disabled {
+  background-color: #f9fafb;
+  cursor: not-allowed;
+}
+
 /* 搜索结果 */
 .search-results {
   max-height: 400px;
@@ -664,8 +939,13 @@ onUnmounted(() => {
   transition: background-color 0.2s;
 }
 
-.search-result-item:hover {
+.search-result-item:hover:not(.disabled) {
   background-color: #f3f4f6;
+}
+
+.search-result-item.disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .result-icon {
@@ -747,6 +1027,7 @@ onUnmounted(() => {
 /* 主内容区域 */
 .main-content {
   padding: 0;
+  position: relative;
 }
 
 /* 分类标签 */
@@ -774,8 +1055,13 @@ onUnmounted(() => {
   gap: 6px;
 }
 
-.category-btn:hover {
+.category-btn:hover:not(:disabled) {
   border-color: #9ca3af;
+}
+
+.category-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .category-btn.active {
@@ -833,9 +1119,14 @@ onUnmounted(() => {
   transition: all 0.2s;
 }
 
-.btn:hover {
+.btn:hover:not(:disabled) {
   background-color: #f9fafb;
   border-color: #9ca3af;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .btn-sm {
@@ -855,7 +1146,7 @@ onUnmounted(() => {
   color: #6b7280;
 }
 
-.btn-icon:hover {
+.btn-icon:hover:not(:disabled) {
   background-color: #f3f4f6;
   color: #374151;
 }
@@ -870,7 +1161,7 @@ onUnmounted(() => {
   border-color: #fecaca;
 }
 
-.btn-danger:hover {
+.btn-danger:hover:not(:disabled) {
   background-color: #fef2f2;
   border-color: #fca5a5;
 }
@@ -1113,6 +1404,13 @@ onUnmounted(() => {
   outline: none;
   border-color: #667eea;
   box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+}
+
+.form-input:disabled,
+.form-select:disabled,
+.form-textarea:disabled {
+  background-color: #f9fafb;
+  cursor: not-allowed;
 }
 
 .form-textarea {
