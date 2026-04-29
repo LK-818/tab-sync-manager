@@ -8,13 +8,12 @@ import type {
   ContextMenuType
 } from '@/types';
 
-// 右键菜单定义
+// 右键菜单定义（Manifest V3 使用 'action' 替代 'page_action'/'browser_action'）
 const contextMenus: { id: ContextMenuType; title: string; contexts: chrome.contextMenus.ContextType[] }[] = [
-  { id: 'save_current_tab', title: '保存当前标签页', contexts: ['page_action', 'browser_action'] },
-  { id: 'save_all_tabs', title: '保存当前窗口所有标签页', contexts: ['page_action', 'browser_action'] },
-  { id: 'separator', title: '', contexts: ['page_action', 'browser_action'] },
-  { id: 'create_new_group', title: '创建新标签页组', contexts: ['page_action', 'browser_action'] },
-  { id: 'manage_groups', title: '管理标签页组', contexts: ['page_action', 'browser_action'] }
+  { id: 'save_current_tab', title: '保存当前标签页', contexts: ['action'] },
+  { id: 'save_all_tabs', title: '保存当前窗口所有标签页', contexts: ['action'] },
+  { id: 'separator', title: '', contexts: ['action'] },
+  { id: 'create_new_group', title: '创建新标签页组', contexts: ['action'] }
 ];
 
 // 初始化扩展
@@ -93,10 +92,7 @@ async function handleContextMenuClick(
       case 'create_new_group':
         await createNewGroup();
         break;
-      case 'manage_groups':
-        // 打开 popup 或者 options 页面
-        chrome.action.openPopup();
-        break;
+      // 'manage_groups' 已移除，避免无效 case
     }
   } catch (error) {
     console.error('Context menu click error:', error);
@@ -105,11 +101,16 @@ async function handleContextMenuClick(
 
 // 保存当前标签页
 async function saveCurrentTab(tab: chrome.tabs.Tab): Promise<void> {
-  const tabs = tabService.getAllTabs();
+  // 校验传入的 tab 是否有效
+  if (!tab.id || !tab.url || !tab.title) {
+    console.error('Invalid tab data for saving');
+    return;
+  }
+  
   const mappedTab = {
-    id: tab.id || 0,
-    url: tab.url || '',
-    title: tab.title || '',
+    id: tab.id,
+    url: tab.url,
+    title: tab.title,
     favIconUrl: tab.favIconUrl,
     windowId: tab.windowId || 0,
     active: tab.active || false,
@@ -122,11 +123,8 @@ async function saveCurrentTab(tab: chrome.tabs.Tab): Promise<void> {
   
   await storageService.saveTabGroup(tabGroup);
   
-  // 广播同步事件
-  syncService.broadcastEvent({
-    type: 'TAB_GROUPS_UPDATED',
-    timestamp: Date.now()
-  });
+  // 广播同步事件（通过存储变化自动同步）
+  console.log('Tab group saved:', tabGroup.id);
 }
 
 // 保存所有标签页

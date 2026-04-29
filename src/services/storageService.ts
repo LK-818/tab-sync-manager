@@ -1,6 +1,7 @@
 import type { StorageData, TabGroup, Category, ExtensionSettings } from '@/types';
 
 const DEFAULT_STORAGE_KEY = 'tabSyncManager';
+const STORAGE_VERSION = 1;
 
 const DEFAULT_SETTINGS: ExtensionSettings = {
   autoSync: true,
@@ -8,64 +9,139 @@ const DEFAULT_SETTINGS: ExtensionSettings = {
   theme: 'light'
 };
 
-const DEFAULT_CATEGORIES: Category[] = [
-  {
-    id: 'default',
-    name: '默认分类',
-    color: '#3b82f6',
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
-    order: 0
-  }
-];
+function getDefaultCategories(): Category[] {
+  const now = Date.now();
+  return [
+    {
+      id: 'default',
+      name: '默认分类',
+      color: '#3b82f6',
+      createdAt: now,
+      updatedAt: now,
+      order: 0
+    }
+  ];
+}
+
+function getDefaultData(): StorageData {
+  return {
+    tabGroups: [],
+    categories: getDefaultCategories(),
+    settings: { ...DEFAULT_SETTINGS },
+    lastSyncAt: Date.now(),
+    version: STORAGE_VERSION
+  };
+}
+
+// 扩展 StorageData 接口以包含版本号
+interface StorageDataWithVersion extends StorageData {
+  version?: number;
+}
 
 class StorageService {
   private listeners: Set<() => void> = new Set();
+  private initialized = false;
+  private cachedData: StorageData | null = null;
+
+  // 数据迁移函数
+  private migrateData(data: StorageDataWithVersion): StorageData {
+    const version = data.version || 0;
+    
+    // 版本 0 到版本 1 的迁移
+    if (version < 1) {
+      console.log('Migrating storage data from version', version, 'to', STORAGE_VERSION);
+      // 添加版本号
+      (data as StorageDataWithVersion).version = STORAGE_VERSION;
+      
+      // 确保 categories 存在
+      if (!data.categories || data.categories.length === 0) {
+        data.categories = getDefaultCategories();
+      }
+      
+      // 确保 settings 存在
+      if (!data.settings) {
+        data.settings = { ...DEFAULT_SETTINGS };
+      } else {
+        data.settings = { ...DEFAULT_SETTINGS, ...data.settings };
+      }
+    }
+    
+    return data as StorageData;
+  }
 
   // 初始化存储
   async initialize(): Promise<StorageData> {
+    if (this.initialized && this.cachedData) {
+      return { ...this.cachedData };
+    }
+    
     try {
       const result = await chrome.storage.local.get(DEFAULT_STORAGE_KEY);
-      const data = result[DEFAULT_STORAGE_KEY] as StorageData | undefined;
+      const rawData = result[DEFAULT_STORAGE_KEY] as StorageDataWithVersion | undefined;
       
-      if (data) {
+      if (rawData) {
+        // 迁移数据到最新版本
+        const migratedData = this.migrateData(rawData);
+        
         // 确保数据结构完整
         const mergedData: StorageData = {
-          tabGroups: data.tabGroups || [],
-          categories: data.categories || DEFAULT_CATEGORIES,
-          settings: { ...DEFAULT_SETTINGS, ...data.settings },
-          lastSyncAt: data.lastSyncAt
+          tabGroups: migratedData.tabGroups || [],
+          categories: migratedData.categories || getDefaultCategories(),
+          settings: { ...DEFAULT_SETTINGS, ...migratedData.settings },
+          lastSyncAt: migratedData.lastSyncAt || Date.now(),
+          version: STORAGE_VERSION
         };
-        return mergedData;
+        
+        // 保存合并后的数据（确保持久化）
+        await this.saveInternal(mergedData);
+        
+        this.cachedData = mergedData;
+        this.initialized = true;
+        
+        return { ...mergedData };
       }
       
-      // 创建默认数据
-      const defaultData: StorageData = {
-        tabGroups: [],
-        categories: DEFAULT_CATEGORIES,
-        settings: DEFAULT_SETTINGS,
-        lastSyncAt: Date.now()
-      };
+      // 没有数据，创建默认数据
+      const defaultData = getDefaultData();
+      await this.saveInternal(defaultData);
       
-      await this.save(defaultData);
-      return defaultData;
+      this.cachedData = defaultData;
+      this.initialized = true;
+      
+      return { ...defaultData };
     } catch (error) {
       console.error('Storage initialization error:', error);
-      // 返回默认数据
-      return {
-        tabGroups: [],
-        categories: DEFAULT_CATEGORIES,
-        settings: DEFAULT_SETTINGS,
-        lastSyncAt: Date.now()
-      };
+      
+      // 出错时使用默认数据，但不保存到存储（避免覆盖可能存在的损坏数据）
+      const fallbackData = getDefaultData();
+      this.cachedData = fallbackData;
+      this.initialized = true;
+      
+      return { ...fallbackData };
     }
   }
 
-  // 保存数据
+  // 内部保存方法（不触发通知）
+  private async saveInternal(data: StorageData): Promise<void> {
+    try {
+      const dataToSave: StorageDataWithVersion = {
+        ...data,
+        lastSyncAt: Date.now(),
+        version: STORAGE_VERSION
+      };
+      
+      await chrome.storage.local.set({ [DEFAULT_STORAGE_KEY]: dataToSave });
+      this.cachedData = { ...dataToSave };
+    } catch (error) {
+      console.error('Storage internal save error:', error);
+      throw error;
+    }
+  }
+
+  // 保存数据（公开方法，触发通知）
   async save(data: StorageData): Promise<void> {
     try {
-      data.lastSyncAt = Date.now();
-      await chrome.storage.local.set({ [DEFAULT_STORAGE_KEY]: data });
+      await this.saveInternal(data);
       this.notifyListeners();
     } catch (error) {
       console.error('Storage save error:', error);
@@ -75,18 +151,20 @@ class StorageService {
 
   // 获取数据
   async get(): Promise<StorageData> {
-    try {
-      const result = await chrome.storage.local.get(DEFAULT_STORAGE_KEY);
-      return result[DEFAULT_STORAGE_KEY] as StorageData || await this.initialize();
-    } catch (error) {
-      console.error('Storage get error:', error);
-      return {
-        tabGroups: [],
-        categories: DEFAULT_CATEGORIES,
-        settings: DEFAULT_SETTINGS,
-        lastSyncAt: Date.now()
-      };
+    // 如果已初始化且有缓存，返回缓存
+    if (this.initialized && this.cachedData) {
+      return { ...this.cachedData };
     }
+    
+    // 否则重新初始化
+    return await this.initialize();
+  }
+
+  // 强制从存储重新读取（绕过缓存）
+  async refresh(): Promise<StorageData> {
+    this.initialized = false;
+    this.cachedData = null;
+    return await this.initialize();
   }
 
   // 保存标签页组

@@ -67,6 +67,7 @@ const emit = defineEmits(['close', 'confirm', 'cancel']);
 // 保存之前的滚动位置和 body 样式
 const savedOverflow = ref<string>('');
 const savedPaddingRight = ref<string>('');
+const isLocked = ref(false);
 
 function handleClose(): void {
   emit('close');
@@ -82,45 +83,78 @@ function handleCancel(): void {
 }
 
 function handleOverlayClick(): void {
-  if (props.closeOnOverlayClick) {
-    handleClose();
+  try {
+    if (props.closeOnOverlayClick) {
+      handleClose();
+    }
+  } catch (error) {
+    console.error('Overlay click error:', error);
   }
 }
 
 // ESC 键关闭
 function handleKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') {
-    handleClose();
+  try {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      handleClose();
+    }
+  } catch (error) {
+    console.error('Keydown handler error:', error);
   }
 }
 
 // 锁定 body 滚动
 function lockBody(): void {
-  const scrollBarWidth = window.innerWidth - document.documentElement.clientWidth;
-  
-  savedOverflow.value = document.body.style.overflow;
-  savedPaddingRight.value = document.body.style.paddingRight;
-  
-  document.body.style.overflow = 'hidden';
-  if (scrollBarWidth > 0) {
-    document.body.style.paddingRight = `${scrollBarWidth}px`;
+  try {
+    if (isLocked.value) return;
+    
+    const scrollBarWidth = window.innerWidth - document.documentElement.clientWidth;
+    
+    savedOverflow.value = document.body.style.overflow;
+    savedPaddingRight.value = document.body.style.paddingRight;
+    
+    document.body.style.overflow = 'hidden';
+    if (scrollBarWidth > 0) {
+      document.body.style.paddingRight = `${scrollBarWidth}px`;
+    }
+    
+    isLocked.value = true;
+  } catch (error) {
+    console.error('Lock body error:', error);
   }
 }
 
 // 解锁 body 滚动
 function unlockBody(): void {
-  document.body.style.overflow = savedOverflow.value;
-  document.body.style.paddingRight = savedPaddingRight.value;
+  try {
+    if (!isLocked.value) return;
+    
+    document.body.style.overflow = savedOverflow.value;
+    document.body.style.paddingRight = savedPaddingRight.value;
+    
+    isLocked.value = false;
+  } catch (error) {
+    console.error('Unlock body error:', error);
+  }
 }
 
 onMounted(() => {
-  document.addEventListener('keydown', handleKeydown);
-  lockBody();
+  try {
+    document.addEventListener('keydown', handleKeydown);
+    lockBody();
+  } catch (error) {
+    console.error('Modal mount error:', error);
+  }
 });
 
 onUnmounted(() => {
-  document.removeEventListener('keydown', handleKeydown);
-  unlockBody();
+  try {
+    document.removeEventListener('keydown', handleKeydown);
+    unlockBody();
+  } catch (error) {
+    console.error('Modal unmount error:', error);
+  }
 });
 </script>
 
