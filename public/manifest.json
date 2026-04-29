@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "标签页同步管理器",
+  "version": "1.0.0",
+  "description": "基于Vue3+TypeScript的浏览器标签页同步管理器，支持批量保存、分类管理、跨窗口同步等功能",
+  "permissions": [
+    "tabs",
+    "windows",
+    "storage",
+    "contextMenus"
+  ],
+  "action": {
+    "default_popup": "index.html",
+    "default_title": "标签页同步管理器"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
